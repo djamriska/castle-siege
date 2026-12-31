@@ -54,8 +54,9 @@ function render() {
     return;
   }
   const c = S.screen; if (c.buzz && c.buzz[0] !== buzzed) { buzzed = c.buzz[0]; buzz(c.buzz[1]); }
-  const live = x => x.t === 'bar' || x.t === 'map';      // these redraw in place, so buttons under your thumb stay put
-  const k = JSON.stringify([c.n, c.mid, c.items.map(x => live(x) ? x.t : x)]);
+  if (c.ink) page?.restore(c.ink);
+  const live = x => x.t === 'bar' || x.t === 'map' || x.live;      // these redraw in place, so buttons under your thumb stay put
+  const k = JSON.stringify([c.items.some(x => x.t === 'guess') ? 0 : c.n, c.mid, c.items.map(x => live(x) ? x.t : x)]);
   if (k === key) { c.items.forEach((x, i) => { if (live(x)) m.children[i].replaceWith(draw(x, c.n)); }); return; }
   if (drag) { later = true; return; }
   if (c.clean) { draft = ''; num = 1; } key = k; wipe(c.mid ? 'mid' : ''); c.items.forEach(x => m.append(draw(x, c.n)));
@@ -77,6 +78,8 @@ function draw(x, n) {
   if (x.t === 'board') return board(x, n);
   if (x.t === 'clue') return clue(x, n);
   if (x.t === 'war') return war(x, n);
+  if (x.t === 'draw') return sketch(x, n);
+  if (x.t === 'guess') return guess(n);
   return el('span');
 }
 // Handlers: the word board. Colours are only ever sent to handlers.
@@ -89,6 +92,28 @@ function board(x, n) {
   if (tv || !x.groups) { const g = el('div', 'wg' + (tv ? ' tv' : '')); if (tv) g.style.gridTemplateColumns = `repeat(${x.cols},1fr)`; x.cards.forEach(c => g.append(card(c))); w.append(g); }
   else x.groups.forEach(([title, k]) => { const l = x.cards.filter(c => c.g === k); if (!l.length) return; const g = el('div', 'wg'); l.sort((a, b) => !!a.open - !!b.open).forEach(c => g.append(card(c))); w.append(el('p', 'tag', title + ' (' + l.filter(c => !c.open).length + ' left)'), g); });
   if (act2) { go.onclick = () => { if (aim !== null) { const v = aim; aim = null; act('reveal', v, n); } }; w.append(go); label(); } return w;
+}
+// Doodle Duel: the drawing page. Lines show here at once and are sent to the TV a few times a second.
+let page = null, pen = 0, nib = 0, typed = '';
+function sketch(x, n) {
+  const w = el('div', 'sketch'), cv = el('canvas'), S = 900; cv.width = cv.height = S; const g = cv.getContext('2d'); cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Drawing page');
+  const old = page?.k === x.k ? page.L : null, L = old || [], ER = x.inks.length - 1; let cur = null, sent = 0, timer = 0;
+  const line = (s, from = 0) => { const p = s.p; g.strokeStyle = g.fillStyle = x.inks[s.c]; g.lineWidth = x.pens[s.w] * S / 1000; g.lineCap = g.lineJoin = 'round'; const k = S / 1000; g.beginPath(); if (p.length < 4) { g.arc(p[0] * k, p[1] * k, g.lineWidth / 2, 0, 7); g.fill(); return; } g.moveTo(p[from] * k, p[from + 1] * k); for (let i = from + 2; i < p.length; i += 2) g.lineTo(p[i] * k, p[i + 1] * k); g.stroke(); };
+  const all = () => { g.fillStyle = '#fff'; g.fillRect(0, 0, S, S); L.forEach(s => line(s)); };
+  const flush = () => { clearTimeout(timer); timer = 0; if (cur && cur.p.length > sent) { act('ink', { i: cur.i, c: cur.c, w: cur.w, p: cur.p.slice(sent, sent + 400) }, n); sent += 400; if (sent < cur.p.length) flush(); else sent = cur.p.length; } };
+  const at = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * 1000, (e.clientY - b.top) / b.height * 1000].map(v => Math.max(0, Math.min(1000, Math.round(v)))); };
+  cv.onpointerdown = e => { if (cur) return; e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (z) {} drag = true; cur = { i: (L.length ? L[L.length - 1].i : 0) + 1, c: pen, w: pen === ER ? 2 : nib, p: at(e), id: e.pointerId }; L.push(cur); sent = 0; line(cur); timer = setTimeout(flush, 70); };
+  cv.onpointermove = e => { if (!cur || e.pointerId !== cur.id) return; const from = Math.max(0, cur.p.length - 2); (e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]).forEach(z => { const q = at(z), p = cur.p; if (Math.hypot(q[0] - p[p.length - 2], q[1] - p[p.length - 1]) >= 4) p.push(...q); }); if (cur.p.length > from + 2) { line(cur, from); timer ||= setTimeout(flush, 70); } };
+  cv.onpointerup = cv.onpointercancel = e => { if (!cur || e.pointerId !== cur.id) return; flush(); cur = null; drag = false; if (later) { later = false; render(); } };
+  cv.ontouchstart = cv.ontouchmove = e => e.preventDefault();
+  const inks = el('div', 'inks'), tools = el('div', 'tools'), show = () => { [...inks.children].forEach((b, i) => b.classList.toggle('on', i === pen)); [...tools.children].forEach((b, i) => b.classList.toggle('sel', i < 2 && i === nib && pen !== ER)); };
+  x.inks.forEach((c, i) => { const b = btn(i === ER ? 'Erase' : '', i === ER ? 'er' : '', () => { pen = i; show(); }); b.style.background = c; b.setAttribute('aria-label', i === ER ? 'Eraser' : ['Black', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Brown'][i]); inks.append(b); });
+  tools.append(btn('Thin', '', () => { nib = 0; if (pen === ER) pen = 0; show(); }), btn('Thick', '', () => { nib = 1; if (pen === ER) pen = 0; show(); }), btn('Undo', '', () => { if (cur) return; L.pop(); all(); act('undo', 1, n); }), btn('Clear', '', () => { if (cur) return; L.length = 0; all(); act('clear', 1, n); }));
+  if (!old) { pen = 0; act('echo', 1, n); }                // a phone that was refreshed gets its picture back from the TV
+  page = { k: x.k, L, restore: s => { if (L.length) return; L.push(...s.map(q => ({ ...q, p: [...q.p] }))); all(); } }; all(); show(); w.append(cv, inks, tools); return w;
+}
+function guess(n) {
+  const w = el('form', 'guess'), i = el('input'), b = el('button', 'go', 'Guess'); i.placeholder = 'Type a guess'; i.setAttribute('aria-label', 'Your guess'); i.maxLength = 30; i.autocomplete = 'off'; i.enterKeyHint = 'send'; i.value = typed; i.oninput = () => { typed = i.value; }; w.onsubmit = e => { e.preventDefault(); if (i.value.trim()) act('guess', i.value, n); i.value = typed = ''; i.focus(); }; w.append(i, b); return w;
 }
 // War Council: the plotting map. You only ever receive your own team's plans.
 let wF = null, wT = null, wPlace = true, wN = -1, wPool = 0;
