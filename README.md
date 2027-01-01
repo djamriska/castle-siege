@@ -1,6 +1,6 @@
 # Castle Siege
 
-Each player controls one part of the catapult. Talk, aim, and knock down the other castles. For 2 to 4 teams, best with 4 to 8 people. The TV shows the game and everyone plays on their phone.
+Take turns pulling back on your phone like a slingshot, and knock the other castle down before yours falls. For 2 to 4 teams, or alone against a practice castle. The TV follows the boulder and each player's phone is the catapult.
 
 Part of [Game Night](https://github.com/djamriska/game-night). It is all static files: no server code and no build step.
 

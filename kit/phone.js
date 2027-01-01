@@ -79,6 +79,7 @@ function draw(x, n) {
   if (x.t === 'clue') return clue(x, n);
   if (x.t === 'war') return war(x, n);
   if (x.t === 'draw') return sketch(x, n);
+  if (x.t === 'sling') return sling(x, n);
   if (x.t === 'guess') return guess(n);
   return el('span');
 }
@@ -92,6 +93,24 @@ function board(x, n) {
   if (tv || !x.groups) { const g = el('div', 'wg' + (tv ? ' tv' : '')); if (tv) g.style.gridTemplateColumns = `repeat(${x.cols},1fr)`; x.cards.forEach(c => g.append(card(c))); w.append(g); }
   else x.groups.forEach(([title, k]) => { const l = x.cards.filter(c => c.g === k); if (!l.length) return; const g = el('div', 'wg'); l.sort((a, b) => !!a.open - !!b.open).forEach(c => g.append(card(c))); w.append(el('p', 'tag', title + ' (' + l.filter(c => !c.open).length + ' left)'), g); });
   if (act2) { go.onclick = () => { if (aim !== null) { const v = aim; aim = null; act('reveal', v, n); } }; w.append(go); label(); } return w;
+}
+// Castle Siege: pull back from anywhere on the pad, then let go to fire.
+function sling(x, n) {
+  const w = el('div', 'sling'), cv = el('canvas'), lab = el('p', 'disp', ''), W = 800, H = 640, O = [W * .66, H * .3], MAX = 400; cv.width = W; cv.height = H; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Pull back to aim'); const g = cv.getContext('2d'); let id = null, at = null, a = 45, p = 0, timer = 0;
+  const spot = (a, p) => [O[0] - Math.cos(a * Math.PI / 180) * p / 100 * MAX, O[1] + Math.sin(a * Math.PI / 180) * p / 100 * MAX];
+  const draw = () => {
+    g.clearRect(0, 0, W, H); const q = spot(a, p); g.lineCap = 'round';
+    if (x.last) { const l = spot(x.last.a, x.last.p); g.setLineDash([10, 12]); g.strokeStyle = '#ffffff80'; g.lineWidth = 5; g.beginPath(); g.arc(l[0], l[1], 46, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = '#ffffffb0'; g.font = '700 26px system-ui'; g.textAlign = 'center'; if (p < 8) g.fillText('last shot', l[0], l[1] + 9); }
+    if (p >= 8) { const u = [(O[0] - q[0]) / p / 4, (O[1] - q[1]) / p / 4]; g.fillStyle = '#ffe08a'; for (let i = 1; i < 6; i++) { g.beginPath(); g.arc(O[0] + u[0] * i * 48, O[1] + u[1] * i * 48 + i * i * 1.6, 11 - i, 0, 7); g.fill(); } }
+    g.strokeStyle = '#8a5a33'; g.lineWidth = 26; g.beginPath(); g.moveTo(O[0], O[1] + 30); g.lineTo(O[0], H - 20); g.stroke(); g.strokeStyle = '#e9dcc3'; g.lineWidth = 12; g.beginPath(); g.moveTo(O[0] - 20, O[1]); g.lineTo(...q); g.lineTo(O[0] + 20, O[1]); g.stroke();
+    g.fillStyle = '#9a948c'; g.beginPath(); g.arc(q[0], q[1], 46, 0, 7); g.fill(); g.strokeStyle = x.color; g.lineWidth = 9; g.stroke(); g.fillStyle = '#77716a'; [[-14, -12, 10], [15, 8, 13], [-8, 20, 7]].forEach(([i, j, r]) => { g.beginPath(); g.arc(q[0] + i, q[1] + j, r, 0, 7); g.fill(); });
+    lab.textContent = id === null ? 'Drag back here' : p < 8 ? 'Keep pulling, or let go to cancel' : `Power ${Math.round(p)}, angle ${Math.round(a)}°`;
+  };
+  const move = e => { const b = cv.getBoundingClientRect(), k = W / b.width, dx = Math.max(0, (at[0] - e.clientX) * k), dy = Math.max(0, (e.clientY - at[1]) * k); p = Math.min(100, Math.hypot(dx, dy) / MAX * 100); if (p > 3) a = Math.max(10, Math.min(80, Math.atan2(dy, dx) * 180 / Math.PI)); draw(); timer ||= setTimeout(() => { timer = 0; if (id !== null) act('aim', { a, p }, n); }, 60); };
+  const stop = fire => { clearTimeout(timer); timer = 0; id = null; drag = false; if (fire && p >= 8) { act('fire', { a, p }, n); buzz(60); } else { p = 0; act('aim', { a, p: 0 }, n); } draw(); if (later) { later = false; render(); } };
+  cv.onpointerdown = e => { if (id !== null) return; e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (z) {} id = e.pointerId; at = [e.clientX, e.clientY]; drag = true; p = 0; draw(); };
+  cv.onpointermove = e => { if (e.pointerId === id) move(e); }; cv.onpointerup = e => { if (e.pointerId === id) { move(e); stop(true); } }; cv.onpointercancel = e => { if (e.pointerId === id) stop(false); };
+  cv.ontouchstart = cv.ontouchmove = e => e.preventDefault(); draw(); w.append(cv, lab); return w;
 }
 // Doodle Duel: the drawing page. Lines show here at once and are sent to the TV a few times a second.
 let page = null, pen = 0, nib = 0, typed = '';
